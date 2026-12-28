@@ -11,6 +11,7 @@ def show(value):
 def main(args=None):
     parser=argparse.ArgumentParser(prog='ghostcommit',description=__doc__)
     commands=parser.add_subparsers(dest='command',required=True)
+    commands.add_parser('bridge',help='Use local Qwen from the deployed GhostCommit page')
     scan=commands.add_parser('scan',help='Review repository files without running them')
     scan.add_argument('folder',nargs='?',default='.')
     scan.add_argument('--json',action='store_true',help='Output machine-readable results')
@@ -25,6 +26,10 @@ def main(args=None):
     action.add_argument('--apply',action='store_true',help='Ask to write this diff')
     action.add_argument('--commit',action='store_true',help='Ask to write and commit locally')
     opts=parser.parse_args(args)
+    if opts.command=='bridge':
+        from engine.bridge import serve
+        serve()
+        return 0
     directory=repos.folder(opts.folder)
     if opts.command=='scan':
         files,coverage=repos.catalog(directory)

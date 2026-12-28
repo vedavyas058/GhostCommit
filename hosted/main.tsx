@@ -4,6 +4,8 @@ import {ArrowRight,BookOpen,Check,ChevronRight,CircleAlert,FileCode2,GitBranch,G
 import {Mascot} from '../web/art'
 import {github,models,propose,secret,Project,Source,Entry,Change} from './api'
 import {analyze,diff,Issue,repairs} from './analyze'
+import {beginLogin,pending,session} from './session'
+import {localDraft} from './local'
 import './style.css'
 
 const repo='https://github.com/vedavyas058/GhostCommit'
@@ -19,6 +21,8 @@ const sandbox:Project={name:'Fieldnote Store',branch:'main',head:'',tree:'',file
 const soft=(str:string)=>str.replace(/[\u202a-\u202e\u2066-\u2069]/g,'�')
 function App(){
  const [token,setToken]=useState(''),[user,setUser]=useState(''),[input,setInput]=useState(''),[names,setNames]=useState<string[]>([]),[page,setPage]=useState(1)
+ const [app,setApp]=useState(''),[accounts,setAccounts]=useState<{id:number,login:string}[]>([]),[installation,setInstallation]=useState(0)
+ const [local,setLocal]=useState(false)
  const [panel,setPanel]=useState(''),[name,setName]=useState(''),[branch,setBranch]=useState(''),[p,setP]=useState<Project|null>(null)
  const [apiKey,setApiKey]=useState(''),[model,setModel]=useState(''),[options,setOptions]=useState<string[]>([])
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState(''),[limit,setLimit]=useState(50)
@@ -31,7 +35,7 @@ function App(){
  const demo=p===sandbox
  const team=github(token)
  const rows=p?.files.filter(f=>f.path.toLowerCase().includes(query.toLowerCase()))||[]
- const scope=sources.filter(f=>selected.includes(f.path))
+ const scope=selected.map(path=>sources.find(f=>f.path===path)).filter((f):f is Source=>!!f)
  const bytes=scope.reduce((n,f)=>n+f.size,0)
  const target=direct?p?.branch:destination
  function resetDraft(){setChanges([]);setSummary('');setChecks('');setAccepted(false);setDirect(false);setUrl('');setEditor(-1);setBlocked([]);setMessage('')}
@@ -54,6 +58,36 @@ function App(){
   setUser(identity);setToken(value);setInput('');setPanel('repo');setPage(1)
   setNames(await client.list())
  }
+ async function chooseAccount(client:ReturnType<typeof github>,id:number){
+  setInstallation(id);setName('');setBranch('');setPage(1);setNames([])
+  if(id)setNames(await client.installed(id))
+ }
+ async function discover(client:ReturnType<typeof github>){
+  const list=await client.installations()
+  setAccounts(list)
+  await chooseAccount(client,list.find(a=>a.id===installation)?.id||list[0]?.id||0)
+ }
+ function connect(){if(user)show('repo');else beginLogin()}
+ async function logout(){
+  let ok=true
+  try{if(app)await session({action:'logout',token})}catch{ok=false}
+  location.replace(location.origin+(ok?'/':'/?signedout=local'))
+ }
+ useEffect(()=>{
+  const q=pending()
+  if(!q){
+   if(location.search.includes('signedout=local')){history.replaceState(null,'','/');setError('Cleared the tab. GitHub could not confirm revocation. Check your authorized apps on GitHub.')}
+   return
+  }
+  if(q.error){setPanel('login');setError(q.error);return}
+  if(q.installed){beginLogin();return}
+  act('Completing GitHub sign-in',async()=>{
+   const data=await session({code:q.code!,state:q.state!})
+   const client=github(data.token),identity=await client.login()
+   setApp(data.slug);setUser(identity);setToken(data.token);setPanel('repo')
+   await discover(client)
+  })
+ },[])
  async function fetchFiles(entries:Entry[],scan=false){
   if(!p)throw Error('Open a project first.')
   if(!entries.length)throw Error('Choose at least one file.')
@@ -100,14 +134,15 @@ function App(){
   if(!items.length)throw Error('No automatic fixes found. Try a manual edit or describe a change for the AI.')
   await draft(items,'Fix '+found.filter(i=>i.edit).length+' code issues in '+items.length+' files',found.filter(i=>i.edit).map(i=>i.path+' · '+i.message).join('\n'))
  }
- async function prepareAI(){
+ async function prepareAI(onDevice=false){
+  setLocal(onDevice)
   const list=await fetchFiles(p!.files.filter(f=>selected.includes(f.path)))
   if(list.length!==selected.length)throw Error('The selection was only partially read. Try again.')
   show('send')
  }
  async function ask(){
   setAccepted(false)
-  const response=await propose(apiKey,model,task,scope,changes)
+  const response=local?await localDraft(task,scope):await propose(apiKey,model,task,scope,changes)
   await draft(response.changes,response.summary,response.checks)
  }
  async function commit(){
@@ -125,14 +160,15 @@ function App(){
  <div className="brand"><img src="/ghost.svg" alt=""/>GhostCommit</div>
  <nav><button className="plain" disabled={!!busy} onClick={()=>show('cli')}><TerminalSquare/>Terminal</button>
  <button className="plain" disabled={!!busy} onClick={()=>show('key')}><KeyRound/>{apiKey?'AI connected':'AI key'}</button>
- <button className="dark" disabled={!!busy} onClick={()=>show(user?'repo':'login')}><Github/>{user||'Connect GitHub'}</button></nav>
+ <button className="dark" disabled={!!busy} onClick={connect}><Github/>{user||'Sign in with GitHub'}</button></nav>
  </div></header>
  <main>
  {!p?<><div className="intro"><div className="eyebrow"><span/> GHOSTCOMMIT FOR GITHUB</div>
  <h1>Find the bug.<br/><strong>Review the fix.</strong></h1>
  <p>Trace a problem across files, inspect the proposed changes and commit to GitHub when you’re ready.</p>
- <div className="actions"><button className="primary" disabled={!!busy} onClick={()=>show(user?'repo':'login')}><Github/>{user?'Choose repository':'Connect GitHub'}</button>
- <button disabled={!!busy} onClick={()=>load(sandbox)}>Try sample <ArrowRight/></button></div></div>
+ <div className="actions"><button className="primary" disabled={!!busy} onClick={connect}><Github/>{user?'Choose repository':'Sign in with GitHub'}</button>
+ <button disabled={!!busy} onClick={()=>load(sandbox)}>Try sample <ArrowRight/></button></div>
+ {!user&&<small className="loginNote">Choose repositories on GitHub the first time. <button className="plain" disabled={!!busy} onClick={()=>show('login')}>Use a token instead</button></small>}</div>
  <div className="visual"><Mascot/><div className="preview"><div><FileCode2/>src/cart.ts <small>Suggested fix</small></div>
  <code className="removed">− return items.lenght &gt; 0</code><code className="added">+ return items.length &gt; 0</code>
  <div><GitBranch/>main<small><ShieldCheck/> Awaiting review</small></div></div></div>
@@ -144,7 +180,7 @@ function App(){
  <section className="heading"><div><div className="eyebrow">{demo?'DISPOSABLE SAMPLE':'GITHUB PROJECT'}</div><h2>{p.name}</h2><span><GitBranch/> {p.branch} {p.head.slice(0,8)} · {p.files.length} indexed · {p.excluded} skipped</span></div>
  <button disabled={!!busy} onClick={()=>demo?load(sandbox):show('repo')}>{demo?'Reset sample':'Open repository'}</button>
  <button className="primary" disabled={!!busy||!p.files.length} onClick={()=>act('Scanning',scan)}><ScanLine/>Scan all files</button></section>
- {demo&&<p className="notice">Try <b>Draft repairs</b> to fix two files. This sample stays in your tab unless you choose to send files to Gemini. <button className="plain" disabled={!!busy} onClick={()=>show(user?'repo':'login')}>Open GitHub <ArrowRight/></button></p>}
+ {demo&&<p className="notice">Try <b>Draft repairs</b> to fix two files. Use a connected model for a custom edit. <button className="plain" disabled={!!busy} onClick={connect}>Open GitHub <ArrowRight/></button></p>}
  {!demo&&<p>Scanning reads up to 24 MB directly from GitHub and may use one API request per file. {p.truncated&&'The GitHub tree is incomplete. '}{!p.write&&'This project is read-only for this account.'}</p>}
  {report&&<section className="panel results"><h3>{report}</h3><p>Static checks only. Review possible issues before editing.</p>
  {issues.slice(0,100).map((i,j)=><button key={j} className="issue" disabled={!!busy} onClick={()=>{changeSelection([i.path]);setTask('Investigate line '+i.line+' in '+i.path+'. '+i.message);work.current?.scrollIntoView()}}><code>{i.path} · L{i.line}</code><span>{i.message}</span><ChevronRight/></button>)}
@@ -157,7 +193,8 @@ function App(){
  <section ref={work} className="panel task"><h3>What should change?</h3><p>Choose the files to inspect. Each draft stays here until you approve a commit.</p>
  <textarea aria-label="Change request" placeholder="Describe a bug or feature, expected behavior and edge cases…" value={task} maxLength={5000} disabled={!!busy||!!url} onChange={e=>{setTask(e.target.value);setAccepted(false)}}/>
  <div className="actions">
- <button className="primary" disabled={!!busy||!!url||!selected.length} onClick={()=>!apiKey?show('key'):!task.trim()?setError('Describe a change first.'):act('Reading selection',prepareAI)}><Sparkles/>{!apiKey?'Connect AI':changes.length?'Revise with AI':'Draft with AI'}</button>
+ <button className="primary" disabled={!!busy||!!url||!selected.length} onClick={()=>!apiKey?show('key'):!task.trim()?setError('Describe a change first.'):act('Reading selection',()=>prepareAI())}><Sparkles/>{!apiKey?'Connect Gemini':changes.length?'Revise with AI':'Draft with AI'}</button>
+ <button disabled={!!busy||!!url||!selected.length} onClick={()=>act('Reading selection',()=>prepareAI(true))}>Local AI</button>
  <button disabled={!!busy||!!url||!selected.length} onClick={()=>act('Checking the selection',rules)}>Draft repairs</button>
  <button className="plain" disabled={!!busy||!!url||!selected.length} onClick={()=>act('Reading selected files',async()=>{await fetchFiles(p.files.filter(f=>selected.includes(f.path)));setFilesShown(true)})}>View & edit</button>
  </div><small>Built-in repairs cover common JS and TypeScript mistakes. No AI key needed.</small>
@@ -175,7 +212,7 @@ function App(){
  </section>}
  </div>}
  </main>
- <footer><span><LockKeyhole/> Credentials stay in tab memory and go directly to their provider.</span><a href={repo} {...external}><BookOpen/> Source & setup</a></footer>
+ <footer><span><LockKeyhole/> GitHub sign-in uses Vercel. Repository requests go directly to GitHub.</span><a href={repo} {...external}><BookOpen/> Source & setup</a></footer>
  {!panel&&feedback}
  {panel&&<div className="overlay"><div role="dialog" aria-modal="true" className={'modal '+(panel==='edit'?'wide':'')}>
  <button className="close icon" disabled={!!busy} onClick={()=>show('')} aria-label="Close"><X/></button>
@@ -186,22 +223,26 @@ function App(){
  <button className="primary" disabled={!!busy||!input.trim()} onClick={()=>act('Connecting to GitHub',login)}>Sign in with token <ArrowRight/></button>
  <p>GitHub receives the token directly. Reload or sign out to clear it from this app.</p></>}
  {panel==='repo'&&<><h2>Open a repository</h2><p>Signed in as <b>{user}</b>. Reopening replaces any unsaved draft.</p>
+ {app&&<>{accounts.length>0&&<label>Installation<select value={installation} disabled={!!busy} onChange={e=>act('Reading projects',()=>chooseAccount(team,Number(e.target.value)))}>{accounts.map(a=><option value={a.id} key={a.id}>{a.login}</option>)}</select></label>}
+ {!accounts.length&&<p>Install GhostCommit on GitHub and choose only the repositories you want to edit. Then return here and refresh.</p>}
+ <div className="actions"><a href={'https://github.com/apps/'+app+'/installations/new'} {...external}>Choose repositories on GitHub ↗</a>
+ <button className="plain" disabled={!!busy} onClick={()=>act('Reading projects',()=>discover(team))}>Refresh access</button></div></>}
  <label>Repository<input list="repos" placeholder="owner/repository" value={name} onChange={e=>setName(e.target.value)}/></label>
  <datalist id="repos">{names.map(n=><option key={n} value={n}/>)}</datalist>
  <div className="repos">{names.filter(n=>n.toLowerCase().includes(name.toLowerCase())).map(n=><button key={n} onClick={()=>{setName(n);setBranch('')}}>{n}</button>)}
- {names.length===page*50&&<button disabled={!!busy} onClick={()=>act('Reading repositories',async()=>{setNames([...names,...await team.list(page+1)]);setPage(page+1)})}>More repositories</button>}</div>
+ {names.length===page*50&&<button disabled={!!busy} onClick={()=>act('Reading repositories',async()=>{setNames([...names,...await (app?team.installed(installation,page+1):team.list(page+1))]);setPage(page+1)})}>More repositories</button>}</div>
  <label>Branch<input placeholder="Default branch" value={branch} onChange={e=>setBranch(e.target.value)}/></label>
  <div className="actions"><button className="primary" disabled={!name||!!busy} onClick={()=>act('Indexing repository',async()=>load(await team.open(name.trim(),branch.trim())))}>Open project</button>
- <button disabled={!!busy} onClick={()=>location.reload()}>Sign out & clear</button></div></>}
+ <button disabled={!!busy} onClick={()=>act('Signing out',logout)}>Sign out & clear</button></div></>}
  {panel==='key'&&<><KeyRound/><h2>Connect Gemini</h2><p>Optional for natural-language edits. Scanning, manual changes and built-in repairs work without a key.</p>
  <a {...external} href="https://aistudio.google.com/apikey">Get a Gemini API key ↗</a><p>Use a restricted key. Your Google account’s quotas and charges apply. The key goes directly to Google for model discovery and approved requests.</p>
  <label>Gemini API key<input type="password" autoComplete="off" placeholder="Paste a key for this tab" value={mk} onChange={e=>setMk(e.target.value)}/></label>
  <button disabled={!mk.trim()||!!busy} className="primary" onClick={()=>act('Checking the key',async()=>{const available=await models(mk.trim());if(!available.length)throw Error('No compatible text model found.');setApiKey(mk.trim());setMk('');setOptions(available);chooseModel(available[0])})}>Check key & list models</button>
  {apiKey&&<><label>Model<select value={model} onChange={e=>chooseModel(e.target.value)}>{options.map(n=><option key={n}>{n}</option>)}</select></label>
  <div className="actions"><button className="primary" disabled={!!busy} onClick={()=>show('')}>Done</button><button disabled={!!busy} onClick={()=>{setApiKey('');setOptions([]);chooseModel('');show('')}}>Disconnect AI</button></div></>}</>}
- {panel==='send'&&<><h2>Send selected code to Google?</h2><p>{model} will receive the request, these files and any prior draft. Only send code you’re authorized to share. Review for secrets first.</p>
- <div className="repos">{scope.map(f=><div key={f.path}>{f.path}</div>)}</div><p>{bytes.toLocaleString()} source bytes · Provider fees may apply</p>
- <button disabled={!!busy} className="primary" onClick={()=>act('Drafting edits',ask)}>Send & draft</button></>}
+ {panel==='send'&&<>{local?<><h2>Use the local Qwen model</h2><p>Start the companion from your installed GhostCommit folder. Keep the terminal open and allow the local window.</p><pre>python ghostcommit.py bridge</pre><p>The first file below is the repair target. Other selections provide context. Review the files before sending them to this computer.</p></>:<><h2>Send selected code to Google?</h2><p>{model} will receive the request, these files and any prior draft. Only send code you’re authorized to share. Review for secrets first.</p></>}
+ <div className="repos">{scope.map(f=><div key={f.path}>{f.path}</div>)}</div><p>{bytes.toLocaleString()} source bytes · {local?'Processed on this computer':'Provider fees may apply'}</p>
+ <button disabled={!!busy} className="primary" onClick={()=>act('Drafting edits',ask)}>{local?'Draft with local AI':'Send & draft'}</button></>}
  {panel==='edit'&&scope[editor]&&<><h2>{scope[editor].path}</h2><textarea aria-label="Source code" className="code" spellCheck={false} value={body} disabled={!!busy} onChange={e=>setBody(e.target.value)}/>
  <button disabled={!!busy||!body.trim()||secret(body)} className="primary" onClick={()=>act('Checking changes',async()=>{
  const file=scope[editor],after=file.text.includes('\r\n')?body.replace(/\r?\n/g,'\r\n'):body

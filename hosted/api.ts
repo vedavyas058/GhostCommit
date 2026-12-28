@@ -1,4 +1,4 @@
-// Every request goes straight from this tab to a fixed provider. Never proxy tokens.
+// Repository calls and Gemini requests go directly to the provider.
 export type Entry={path:string,mode:string,sha:string,size:number,type:string}
 export type Source=Entry&{text:string}
 export type Change={file:Source,after:string}
@@ -31,6 +31,19 @@ export function github(token:string){
  }
  return {
   async login(){const user=await request('/user');if(!user.login)throw Error('GitHub login failed.');return user.login as string},
+  async installations(){
+   const accounts:{id:number,login:string}[]=[]
+   for(let page=1;page<=30;page++){
+    const data=await request('/user/installations?per_page=100&page='+page)
+    for(const inst of data.installations)if(!inst.suspended_at)accounts.push({id:inst.id,login:inst.account.login})
+    if(data.installations.length<100)break
+   }
+   return accounts
+  },
+  async installed(id:number,page=1){
+   const res=await request('/user/installations/'+id+'/repositories?per_page=50&page='+page)
+   return res.repositories.map((r:any)=>String(r.full_name)) as string[]
+  },
   async list(page=1){return (await request('/user/repos?sort=pushed&per_page=50&page='+page)).map((r:any)=>String(r.full_name)) as string[]},
   async open(name:string,desired=''):Promise<Project>{
    if(!repoName.test(name)||['.','..'].includes(name.split('/')[1]))throw Error('Enter owner/repository.')

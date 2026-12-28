@@ -102,6 +102,7 @@ def calculate(source,name,args,python):
     bindings=dict(zip(keys,args))
     if python:
         for statement in f.body[:-1]:
+            if statement is f.body[0] and isinstance(statement,ast.Expr) and isinstance(statement.value,ast.Constant) and isinstance(statement.value.value,str):continue
             if isinstance(statement,ast.If) and not statement.orelse and len(statement.body)==1 and isinstance(statement.body[0],ast.Return):
                 if arithmetic(statement.test,bindings):return arithmetic(statement.body[0].value,bindings)
                 continue

@@ -6,7 +6,7 @@
     "build:hosted": "node scripts/hosted.cjs",
     "build": "esbuild web/main.tsx --bundle --minify --external:./inter.woff2 --outfile=static/app.js --target=es2020 && node scripts/assets.cjs",
     "check": "tsc --noEmit",
-    "test": "node --test tests/engine.test.cjs"
+    "test": "node --test tests/engine.test.cjs tests/oauth.test.cjs"
   },
   "dependencies": {
     "@ast-grep/napi": "0.39.5",
