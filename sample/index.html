@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Fieldnote Supply</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#242d27;font:16px Arial,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;background:#173f34;padding:17px 25px;color:#fff;font-size:21px;font-weight:bold;letter-spacing:-1px}
+header div{color:#bcdbb7;letter-spacing:2px;font-size:10px}
+main{max-width:680px;margin:auto;padding:25px 28px}
+h1{font-size:25px;letter-spacing:-1px;margin:0 0 18px}
+.row,footer,.tools{display:flex;align-items:center;gap:14px}
+.tools{justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+button,input{border-radius:7px;font:inherit;padding:9px 12px;background:white;border:1px solid #d4dad4;color:#264637}
+input{width:50%}button{cursor:pointer;font-size:14px;font-weight:bold}
+.row{border-bottom:1px solid #d9dedb;padding:14px 0}
+.swatch{background:var(--swatch);width:48px;height:48px;display:grid;place-items:center;border-radius:9px;font-size:25px;color:#fff}
+.row b{flex:1}.row span{width:48px;text-align:right;font-variant-numeric:tabular-nums}small{display:block;margin-top:4px;color:#66716a;font-weight:400}
+footer{font-weight:700;justify-content:space-between;padding:17px 0;font-size:20px}
+#total{padding:7px 10px;background:#d6edba;border-radius:6px}#empty{padding:18px 0}
+</style></head>
+<body><header>◩ &nbsp; Fieldnote Supply<div>FIELD SERIES / 01</div></header>
+<main><h1>Your bag</h1><div class="tools"><input placeholder="Search bag" aria-label="Search bag" id="search"><button id="sort">Price · Low to high ↓</button></div>
+<div id="list"></div><footer>Bag total <span id="total"></span></footer></main>
+<script src="cart.js"></script></body></html>

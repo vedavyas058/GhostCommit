@@ -1,0 +1,35 @@
+.ghAccount,.description,.matches,.issueList{display:grid;gap:14px}
+.ghAccount>button{justify-self:start}
+.ghList .row{padding:18px 4px;gap:16px}
+.ghList .grow{flex:1;overflow-wrap:anywhere}
+.ghList b{font-size:14px}
+.issueList{padding:16px;background:#f8f8fc;border-radius:10px}
+.issueList button{text-align:left;justify-content:start}
+.issueList span,.matches span{color:var(--plum)}
+.pager{padding:20px 0}
+.query{display:flex;gap:9px;align-items:center;margin:17px 0 14px}
+.query .input{margin:0;min-width:0;flex:1}
+.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:18px 0 12px}
+.metrics div{padding:14px;background:#f7f6fe;border-radius:10px}
+.metrics b{font-size:21px;letter-spacing:-.6px}
+.map{display:grid;grid-template-columns:minmax(150px,30%) 1fr;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.paths{display:flex;flex-direction:column;background:#fbfbfe;overflow:auto;max-height:560px;padding:9px;gap:3px;border-right:1px solid var(--line)}
+.paths button{display:block;text-align:left;padding:11px 10px;overflow-wrap:anywhere;border-radius:8px;font-size:13px}
+.paths button:hover{background:#f0eff8}
+.paths .on{background:#ece8ff;color:#5737bd;font-weight:650}
+.paths small{margin-top:5px;font-size:11px}
+.description{padding:22px;align-content:start;min-width:0;overflow:auto;max-height:560px}
+.description h2{overflow-wrap:anywhere;font-size:15px}
+.description .between{flex-wrap:wrap}
+.xLinks{display:flex;flex-wrap:wrap;gap:6px}
+.xLinks small:first-child{width:100%;color:#404156;font-weight:615}
+.xLinks button,.xLinks em{font-size:12px;font-weight:470;overflow-wrap:anywhere;white-space:normal;text-align:left}
+.xLinks button{background:var(--sub);color:#5635b9;border-radius:5px;padding:5px 8px}
+.matches{background:#f8f8fc;padding:14px;overflow-wrap:anywhere;font-size:12px;gap:9px;border-radius:9px}
+.matches span{margin-right:12px}
+@media(max-width:530px){.aiPill{display:none}}
+.map+.box{margin-top:22px}
+.row .secondary,.query button{white-space:nowrap}
+.row+.row{margin:0}
+.issueList button{overflow-wrap:anywhere}
+@media(max-width:650px){.metrics{grid-template-columns:repeat(3,1fr)}.metrics div{padding:9px}.map{grid-template-columns:1fr}.paths{border-right:0;border-bottom:1px solid var(--line);max-height:155px}.description{padding:15px}.ghList .grow{flex-basis:100%}.sectionTitle{flex-wrap:wrap}.query button{padding:0 11px}}

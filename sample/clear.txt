@@ -1,0 +1,8 @@
+const clearBag = document.createElement("button");
+clearBag.textContent = "Clear bag";
+clearBag.id = "clear";
+clearBag.onclick = () => {
+  cart = [];
+  render();
+};
+document.querySelector(".tools").appendChild(clearBag);

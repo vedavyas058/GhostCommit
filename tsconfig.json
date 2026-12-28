@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","lib":["ES2022","DOM","DOM.Iterable"],"jsx":"react","strict":true,"esModuleInterop":true,"moduleResolution":"node","skipLibCheck":true,"module":"ESNext","noEmit":true},"include":["web/**/*","hosted/**/*"]}

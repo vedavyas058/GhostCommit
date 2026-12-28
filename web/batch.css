@@ -1,0 +1,51 @@
+.scope{padding:5px 21px 2px}
+.scope .between{border-top:1px solid #f1eff8;padding:12px 0 0;font-size:12px;color:var(--muted)}
+.scope .between span,.scope button,.fileDiff summary,.deliveryActions{display:flex;align-items:center;gap:7px}
+.scope button{color:var(--plum);font-size:12px}
+.scope svg{height:15px;width:15px}
+.scopeRow{display:flex;margin-top:11px;gap:7px}
+.scopeRow input,.scopeRow select{padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;letter-spacing:-.2px;font-size:13px;min-width:0;background:white}
+.scopeRow input{flex:1}
+.scopeRow input+input{flex:1.5}
+.scopeRow select{min-width:84px}
+.changes{padding-bottom:12px}
+.changes>.between{margin-bottom:16px}
+.fileDiff{margin:0 -24px;border-top:1px solid var(--line)}
+.fileDiff summary{cursor:pointer;padding:15px 23px;gap:10px;font-size:13px;overflow-wrap:anywhere}
+.fileDiff summary:hover{background:#fafafd}
+.fileDiff summary .numbers{margin-left:auto;font:12.5px Consolas,monospace;color:#ba433c;white-space:nowrap}
+.numbers b{color:#088457}
+.fileDiff p{margin:0 24px 15px;font-size:13px}
+.fileDiff[open] summary svg:last-child{transform:rotate(180deg)}
+.fileDiff pre{margin:0;max-height:420px;overflow:auto}
+.testOutcome{border:1px solid #dedee8;border-radius:10px;padding:15px 16px;min-width:0;overflow:hidden}
+.testOutcome strong{display:block;font-size:22px;letter-spacing:-.5px;margin:9px 0}
+.testOutcome.green{background:#f3fbf7;border-color:#caecdc}
+.testOutcome.orange{background:#fff6f3;border-color:#f4dad0}
+.testOutcome.green strong{color:#0b7556}
+.testOutcome.orange strong{color:#ba4a2f}
+.testOutcome summary{cursor:pointer;color:#64667b;font-size:12px}
+.testOutcome pre{font-size:11.5px;line-height:1.55;margin:10px 0 0;white-space:pre-wrap;max-height:240px;overflow:auto;border-radius:6px;padding:13px}
+.deliveryActions,.actionBar{flex-wrap:wrap}
+.respond{display:grid;gap:12px;font-size:13px}
+.respond p{margin:5px 0}
+.respond textarea{border:1px solid var(--line);border-radius:10px;padding:12px;resize:vertical;width:100%;min-height:86px;font:inherit;line-height:1.5}
+.respond .deliveryActions{gap:18px}
+.respond .reviewFile{border-bottom:1px solid var(--line);padding:4px 0 12px}
+.respond .reviewFile p{margin:6px 0}
+.reviewState,.revisionNote{border-radius:10px;padding:12px 14px;background:#f6f5fc}
+.reviewState span{display:flex;gap:7px;align-items:center;font-weight:560}
+.reviewState small{margin-top:5px}
+.revisionNote{border-left:3px solid var(--plum)}
+.revisionNote p{white-space:pre-wrap}
+.respond label{margin-top:5px;font-weight:620;font-size:14px}
+.respond textarea{min-height:82px;background:white}
+.respond textarea:focus{border-color:var(--plum);box-shadow:0 0 0 3px #6747dc12}
+.previewLine{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:9px 0 3px}
+.previewLine code{font-size:12px;color:#983526;background:#ffefec;border-radius:6px;padding:6px 8px;overflow-wrap:anywhere}
+.previewLine code:last-child{color:#056347;background:#e7f8ef}
+.previewLine svg{width:14px;height:14px;color:#89869a}
+.delivery a{color:var(--plum);display:block}
+.summaryPush{background:#f5f4fe;border-radius:12px;padding:16px;display:grid;gap:7px}
+.summaryPush code{color:#5944a7}
+@media(max-width:660px){.scope{padding:6px 12px}.scopeRow{display:grid;grid-template-columns:80px 1fr 28px}.scopeRow input+input{grid-area:2/1/3/4}.scopeRow button{grid-area:1/3}.scopeRow select{min-width:0}.fileDiff{margin:0 -16px}.fileDiff summary{padding:13px 16px}.fileDiff summary em{display:none}.numbers{font-size:11px}.fileDiff p{margin:0 16px 12px}.deliveryActions button{width:100%}.testOutcome strong{font-size:19px}}
