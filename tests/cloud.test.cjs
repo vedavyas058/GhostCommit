@@ -10,6 +10,55 @@ process.env.GHOSTCOMMIT_GITHUB=JSON.stringify({client_id:'client',client_secret:
 const request='Correct store name'
 const files=[{path:'shop.ts',source:'const title="Stor"'}]
 const valid={request,files}
+test('server routes complex public tasks to Gemini, rejects unmatched edits and retries with Qwen',async t=>{
+ const {routed}=require('../cloud/models.cjs')
+ const fakeKey='only-for-this-test'
+ const prior=process.env.GEMINI_API_KEY
+ process.env.GEMINI_API_KEY=fakeKey
+ t.after(()=>{if(prior===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=prior})
+ let google=0,local=0,bad=false
+ t.mock.method(global,'fetch',async(url,options)=>{
+  if(url.startsWith('https://api.github.com/'))return {ok:true,json:async()=>({app:{client_id:'client'},user:{id:41}})}
+  assert.match(url,/^https:\/\/generativelanguage\.googleapis\.com\//)
+  google++
+  assert.equal(options.headers['x-goog-api-key'],fakeKey)
+  assert.ok(!JSON.stringify(options).includes(token))
+  assert.ok(!options.body.includes(fakeKey))
+  const patch=bad?{...result,edits:[{...result.edits[0],old:'missing'}]}:result
+  return {ok:true,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(patch)}]}}]})}
+ })
+ const handler=service(routed(async()=>{local++;return result}))
+ const complex={...valid,request:'Fix OTP integration',allowGemini:true}
+ const first=await send(handler,complex)
+ assert.equal(first.data.provider,'gemini')
+ assert.ok(!JSON.stringify(first.data).includes(fakeKey))
+ assert.equal((await send(handler,{...complex,allowGemini:false})).data.provider,'qwen')
+ assert.equal((await send(handler,{...valid,allowGemini:true,previousModel:'Qwen'})).data.provider,'gemini')
+ assert.equal((await send(handler,{...complex,previousModel:'Gemini'})).data.provider,'qwen')
+ bad=true
+ assert.equal((await send(handler,complex)).data.provider,'qwen')
+ delete process.env.GEMINI_API_KEY
+ assert.equal((await send(handler,complex)).data.provider,'qwen')
+ assert.equal(google,3);assert.equal(local,4)
+})
+test('inventory combines all installation pages and public owner projects without inventing permissions',async t=>{
+ const bundled=buildSync({entryPoints:['hosted/api.ts'],platform:'node',format:'esm',bundle:true,write:false}).outputFiles[0].text
+ const {github}=await import('data:text/javascript;base64,'+Buffer.from(bundled).toString('base64'))
+ t.mock.method(global,'fetch',async url=>{
+  const u=new URL(url),page=Number(u.searchParams.get('page'))
+  const rows=Array.from({length:100},(_,i)=>({full_name:'tester/res'+i}))
+  let body=[]
+  if(u.pathname==='/user/installations')body={installations:[{id:1,account:{login:'tester'}},{id:2,account:{login:'team'}}]}
+  if(u.pathname==='/user/installations/1/repositories')body={repositories:page===1?rows:[{full_name:'tester/extra'}]}
+  if(u.pathname==='/user/installations/2/repositories')body={repositories:[{full_name:'team/second'}]}
+  if(u.pathname==='/users/tester/repos')body=page===1?rows:[{full_name:'tester/election'}]
+  return {ok:true,json:async()=>body}
+ })
+ const {names,connected}=await github(token).inventory('tester')
+ assert.equal(names.length,103)
+ assert.ok(connected.has('tester/extra')&&connected.has('team/second'))
+ assert.ok(names.includes('tester/election')&&!connected.has('tester/election'))
+})
 const result={summary:'Fix name',checks:'Read title',edits:[{path:'shop.ts',old:'Stor',replacement:'Store'}]}
 function mock(t,client_id='client'){
  return t.mock.method(global,'fetch',async(url,config)=>{

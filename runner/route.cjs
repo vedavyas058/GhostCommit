@@ -31,7 +31,7 @@ module.exports=function route(create,archive=githubArchive){
    if(active.has(user)||active.size>=3||slot.used>=12)return reply(429,{error:'Server check limit reached. Wait for active checks to finish or retry in ten minutes.'})
    limits.set(user,{...slot,used:slot.used+1});active.add(user)
    try{
-    const files=await archive({name,branch,head},token)
+    const files=await archive({name,branch,head},token,user)
     if(action==='search')return reply(200,{head,...search(files,request)})
     const digest=createHash('sha256').update(JSON.stringify({name,branch,head,changes})).digest('hex')
     const report=await execute(files,changes,create,targets)

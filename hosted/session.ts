@@ -14,7 +14,7 @@ export function pending(){
  const q=new URLSearchParams(location.search)
  if(!['code','error','auth','installed','installation_id'].some(k=>q.has(k)))return null
  history.replaceState(null,'',location.pathname)
- if(q.get('auth')==='setup')return {error:'GitHub login is waiting for the app owner to complete registration. A token is still available as a fallback.'}
+ if(q.get('auth')==='setup')return {error:'GitHub login is waiting for the app owner to complete registration.'}
  if(q.has('error'))return {error:'GitHub sign-in was cancelled or declined. You can retry.'}
  if(q.has('installed')||q.has('installation_id'))return {installed:true}
  return {code:q.get('code')||'',state:q.get('state')||''}

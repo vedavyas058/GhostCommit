@@ -81,8 +81,12 @@ module.exports=function service(generate){
    budget.set(user,{...slot,used:slot.used+1})
    running=true
    try{
-    const result=await generate(input,AbortSignal.timeout(210000))
-    return reply(200,review(input,result))
+    const result=await generate(input,AbortSignal.timeout(210000),{review,
+     allowGemini:req.body.allowGemini===true,
+     previousModel:['Gemini','Qwen'].includes(req.body.previousModel)?req.body.previousModel:''})
+    const clean=review(input,result)
+    if(['gemini','qwen'].includes(result.provider))Object.assign(clean,{provider:result.provider,reason:result.reason})
+    return reply(200,clean)
    }finally{running=false}
   }catch(err){
    if(err.publicStatus)return reply(err.publicStatus,{error:err.message})

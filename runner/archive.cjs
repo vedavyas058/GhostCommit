@@ -39,14 +39,16 @@ async function unpack(stream){
  await pipeline(stream,limit(64000000),createGunzip(),limit(200000000),tar)
  return files
 }
-async function githubArchive({name,branch,head},token){
+async function githubArchive({name,branch,head},token,user){
  if(!/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(name)||['.','..'].includes(name.split('/')[1])||
     typeof branch!=='string'||!branch||branch.length>255||branch.includes('..')||!/^[a-f0-9]{40}$/.test(head))
   throw problem('Invalid repository or revision.')
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'GhostCommit'}
  const get=path=>fetch('https://api.github.com/repos/'+name+path,{headers,redirect:'manual',signal:AbortSignal.timeout(15000)})
  const meta=await get('')
- if(!meta.ok||!(await meta.json()).permissions?.push)throw respondError(403,'Select a repository with write access for hosted checks.')
+ const repo=meta.ok?await meta.json():null
+ if(!repo?.permissions?.push&&!(repo?.private===false&&repo.owner?.id===user&&Number.isSafeInteger(user)))
+  throw respondError(403,'Hosted tests require your own public project or an authorized repository with write access.')
  const ref=await get('/git/ref/heads/'+branch.split('/').map(encodeURIComponent).join('/'))
  const value=ref.ok?await ref.json():null
  if(value?.object?.sha!==head||value.ref!=='refs/heads/'+branch)throw respondError(409,'Branch changed. Reopen the project and make a fresh draft.')
