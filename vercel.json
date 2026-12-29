@@ -1,6 +1,9 @@
 {
   "framework": null,
-  "installCommand": "npm ci",
+  "installCommand": "node --check cloud/runtime.mjs && node --check cloud/service.cjs && npm ci && npm ci --prefix cloud --ignore-scripts --omit=optional --no-audit && node scripts/cloud.cjs",
+  "functions": {
+    "api/draft.js": {"maxDuration": 240, "includeFiles": "cloud/**"}
+  },
   "buildCommand": "npm run build:hosted",
   "outputDirectory": "dist",
   "headers": [

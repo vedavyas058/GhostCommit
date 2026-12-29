@@ -1,0 +1,10 @@
+{
+  "name": "ghostcommit-inference",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@node-llama-cpp/linux-x64": "3.22.5",
+    "ghostcommit-local": "file:..",
+    "node-llama-cpp": "3.22.5"
+  }
+}

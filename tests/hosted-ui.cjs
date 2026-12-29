@@ -2,7 +2,7 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
-const local='https://ghostcommit.test'
+const local='https://ghostcommit.vercel.app'
 const hash=n=>n.repeat(40)
 const file={type:'blob',path:'src/shop.ts',size:36,mode:'100644',sha:hash('a')}
 const source='export const title = "My Shop"\n'
@@ -12,7 +12,7 @@ const source='export const title = "My Shop"\n'
   const page=await browser.newPage({viewport:{width:1280,height:940},serviceWorkers:'block'})
   page.setDefaultTimeout(8000)
   const errors=[],writes=[]
-  let head=hash('b'),aiCalls=0
+  let head=hash('b'),aiCalls=0,hosted=0,oauth=false
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname
@@ -20,6 +20,18 @@ const source='export const title = "My Shop"\n'
    const headers={'Access-Control-Allow-Origin':local,'Access-Control-Allow-Headers':'Authorization, Content-Type, x-goog-api-key','Access-Control-Allow-Methods':'POST, GET, PATCH, OPTIONS'}
    if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
    const ok=json=>route.fulfill({headers,json})
+   if(url.origin===local&&path==='/api/github'){
+    oauth=true
+    return ok({token:'ghu_fixture',slug:'ghostcommit-workbench'})
+   }
+   if(url.origin===local&&path==='/api/draft'){
+    hosted++
+    assert.equal(req.headers().authorization,'Bearer ghu_fixture')
+    const input=req.postDataJSON()
+    assert.deepEqual(input.files.map(f=>f.path),['src/shop.ts'])
+    assert.equal(input.files[0].source,source)
+    return ok({summary:'Edited the store title',checks:'Check the title',edits:[{path:file.path,old:'My Shop',replacement:'Better Store'}]})
+   }
    if(url.hostname==='generativelanguage.googleapis.com'){
     assert.equal(req.headers()['x-goog-api-key'],'fixture-key')
     assert.equal(req.headers().authorization,undefined)
@@ -29,10 +41,12 @@ const source='export const title = "My Shop"\n'
     return ok({candidates:[{content:{parts:[{text:JSON.stringify({summary:'Update storefront title',checks:'Check the title',edits:[{path:file.path,old:'My Shop',replacement:'New Shop'}]})}]}}]})
    }
    if(url.hostname!=='api.github.com')return route.abort()
-   assert.equal(req.headers().authorization,'Bearer github_pat_fixture')
+   assert.equal(req.headers().authorization,oauth?'Bearer ghu_fixture':'Bearer github_pat_fixture')
    assert.equal(req.headers()['x-goog-api-key'],undefined)
    if(req.method()!=='GET')writes.push({path,body:req.postDataJSON()})
    if(path==='/user')return ok({login:'tester'})
+   if(path==='/user/installations')return ok({installations:[{id:1,account:{login:'tester'}}]})
+   if(path==='/user/installations/1/repositories')return ok({repositories:[{full_name:'tester/app'}]})
    if(path==='/user/repos')return ok([{full_name:'tester/app'}])
    if(path==='/repos/tester/app')return ok({default_branch:'main',permissions:{push:true}})
    if(path.endsWith('/ref/heads/main'))return ok({ref:'refs/heads/main',object:{sha:head}})
@@ -74,7 +88,7 @@ const source='export const title = "My Shop"\n'
   await page.getByLabel('Source code').fill('export const title = "Revised"\n')
   await button('Review changes').click()
   await button('Discard draft').click()
-  await button('Connect Gemini').click()
+  await button('AI options').click()
   await page.getByLabel('Gemini API key').fill('fixture-key')
   await button('Check key & list models').click()
   await button('Done').click()
@@ -106,6 +120,29 @@ const source='export const title = "My Shop"\n'
   assert.equal(writes[2].body.force,false)
   assert.deepEqual(errors,[])
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0)
+  const before=writes.length
+  await page.goto(local+'/?code=test&state=test')
+  await page.getByRole('combobox',{name:'Choose repository'}).waitFor()
+  await page.setViewportSize({width:390,height:844})
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
+  await page.setViewportSize({width:1280,height:940})
+  await button('Find issues').click()
+  await page.getByText(/1 of 1 indexed files checked/).waitFor()
+  assert.equal(hosted,0)
+  await page.getByLabel('Change request').fill('Change the shop title to Better Store')
+  await shot('hosted-composer')
+  await button('Scan & draft').click()
+  await page.getByText('Edited the store title',{exact:true}).waitFor()
+  assert.equal(hosted,1)
+  assert.equal(aiCalls,1)
+  assert.equal(writes.length,before)
+  assert.ok(!await confirmation.isChecked())
+  await page.getByLabel('Change request').fill('My password is pa55word0')
+  await button('Revise draft').click()
+  await page.getByText(/Remove passwords/).waitFor()
+  assert.equal(hosted,1)
+  assert.deepEqual(errors,[])
+  console.log('PASS · OAuth, automatic file choice, hosted edit, credential block and no GitHub writes')
   console.log('PASS · responsive sample, simulated login, manual edits, AI consent, stale head and direct commit')
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1})

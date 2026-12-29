@@ -11,3 +11,4 @@ static/
 *.zip
 dist/
 .vercel/
+cloud/*.gguf*
