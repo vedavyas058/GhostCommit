@@ -53,7 +53,7 @@ export function github(token:string){
    if(!identifier.test(tree))throw Error('Invalid Git tree.')
    const result=await request('/repos/'+name+'/git/trees/'+tree+'?recursive=1')
    const all:Entry[]=result.tree.filter((e:Entry)=>e.type==='blob')
-   const files=all.filter(eligible).slice(0,2500)
+   const files=all.filter(eligible)
    return {name,branch,head,tree,files,paths:new Set<string>(result.tree.map((e:Entry)=>e.path.toLowerCase())),excluded:all.length-files.length,truncated:!!result.truncated,write:!!meta.permissions?.push&&!meta.archived}
   },
   async read(project:Project,f:Entry):Promise<Source>{

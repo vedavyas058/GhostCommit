@@ -6,6 +6,7 @@ import {github,models,propose,hostedDraft,secret,Project,Source,Entry,Change} fr
 import {analyze,diff,Issue,repairs} from './analyze'
 import {beginLogin,pending,session} from './session'
 import {plan,privatePrompt,wantsReview,requiredSettings} from './context'
+import {blank,cycle,fingerprint,rankRepository,repair,runTests,VerifyState} from './verification'
 import './style.css'
 
 const repo='https://github.com/vedavyas058/GhostCommit'
@@ -33,6 +34,8 @@ function App(){
  const [url,setUrl]=useState(''),[editor,setEditor]=useState(-1),[body,setBody]=useState(''),[blocked,setBlocked]=useState<string[]>([])
  const [report,setReport]=useState(''),[mk,setMk]=useState(''),[filesShown,setFilesShown]=useState(false)
  const stop=useRef(false), review=useRef<HTMLElement>(null), work=useRef<HTMLElement>(null)
+ const [verification,setVerification]=useState<VerifyState>(blank)
+ const controller=useRef<AbortController|null>(null)
  const demo=p===sandbox
  const team=github(token)
  const rows=p?.files.filter(f=>f.path.toLowerCase().includes(query.toLowerCase()))||[]
@@ -40,14 +43,14 @@ function App(){
  const bytes=(pendingAI?.files||scope).reduce((n,f)=>n+f.size,0)
  const target=direct?p?.branch:destination
  const settings=requiredSettings(changes)
- function resetDraft(){setChanges([]);setSummary('');setChecks('');setAccepted(false);setDirect(false);setUrl('');setEditor(-1);setBlocked([]);setMessage('')}
+ function resetDraft(){setVerification(blank);setChanges([]);setSummary('');setChecks('');setAccepted(false);setDirect(false);setUrl('');setEditor(-1);setBlocked([]);setMessage('')}
  function changeSelection(paths:string[]){if(paths.length>24){setError('Choose up to 24 paths.');return}setSelected(paths);resetDraft();setError('')}
  function show(view:string){setError('');setInput('');setMk('');setPanel(view)}
  async function act(label:string,fn:()=>Promise<unknown>){
   if(busy)return
   setError('');setBusy(label)
   try{await fn()}catch(e){setError(e instanceof Error?e.message:'Request failed. Please retry.')}
-  finally{setBusy('')}
+  finally{controller.current=null;setBusy('')}
  }
  function load(project:Project,request=''){
   setP(project);setSources(project===sandbox?sample:[]);setIssues([]);setTask(request);setUsed([]);setPendingAI(null);setQuery('');setLimit(50);setReport('')
@@ -120,20 +123,56 @@ function App(){
  }
  async function scan(project=p){
   if(!project)throw Error('Choose a repository.')
-  const list=await fetchFiles(project.files,true,project)
+  let entries=project.files,searched=entries.length
+  const large=!!app&&project.write&&(entries.length>160||entries.reduce((n,f)=>n+f.size,0)>24000000)
+  if(large){
+   setBusy('Searching the repository archive')
+   controller.current=new AbortController()
+   const ranked=await rankRepository(token,project,task,controller.current.signal)
+   entries=ranked.entries;searched=ranked.searched;controller.current=null
+  }
+  const list=await fetchFiles(entries,true,project)
   if(stop.current)throw Error('Scan stopped. No code was sent to AI.')
   setBusy('Checking code');const found=await analyze(list)
-  setIssues(found);setReport(list.length+' of '+project.files.length+' indexed files checked · '+found.length+' findings.'+(list.length<project.files.length||project.truncated?' Partial scan.':''))
+  setIssues(found);setReport((large?searched+' files searched · '+list.length+' selected for static checks':list.length+' of '+project.files.length+' indexed files checked')+' · '+found.length+' findings.'+(list.length<entries.length||project.truncated||searched<project.files.length?' Partial scan.':''))
   return {list,found}
  }
- async function draft(items:Change[],title:string,hint:string){
+ async function verify(project:Project,items:Change[],cache:Source[]=sources){
+  setAccepted(false);setVerification(blank)
+  const control=new AbortController()
+  controller.current=control
+  let final=items
+  const targets=new Set<string>()
+  await cycle(items,edits=>{
+   for(const change of edits)targets.add(change.file.path)
+   return runTests(token,project,edits,control.signal,[...targets])
+  },
+   (edits,last,n)=>repair(token,project,edits,last,task,cache,n),
+   (edits,status,label)=>{
+    if(label)setBusy(label)
+    if(final!==edits){
+     final=edits
+     const title='Repair failing tests in '+edits.map(c=>c.file.path).join(', ')
+     setChanges(edits);setSummary(title);setMessage(title.slice(0,100));setChecks('Qwen revised the draft using the previous test output.')
+     setAccepted(false);setDirect(false);setDestination('ghostcommit/'+crypto.randomUUID().slice(0,8))
+    }
+    setVerification(status)
+   },control.signal)
+  controller.current=null
+  const flags=await analyze(final.map(c=>({...c.file,text:c.after})))
+  setBlocked(flags.filter(i=>i.error).map(i=>i.path+' · L'+i.line+' · '+i.message))
+  setTimeout(()=>review.current?.scrollIntoView({behavior:'smooth',block:'start'}),50)
+ }
+ async function draft(items:Change[],title:string,hint:string,project=p,cache=sources){
   if(!items.length)throw Error(title||'No changes found.')
   if(items.length>24)throw Error('Narrow the selection to 24 files.')
-  const flags=await analyze(items.map(c=>({...c.file,text:c.after})))
-  setBlocked(flags.filter(i=>i.error).map(i=>i.path+' · L'+i.line+' · '+i.message))
+  setVerification(blank);setBlocked([])
   setChanges(items);setSummary(title);setChecks(hint);setAccepted(false);setDirect(false);setUrl('')
   setDestination('ghostcommit/'+crypto.randomUUID().slice(0,8))
   setMessage(title.split('\n')[0].slice(0,100));setEditor(-1);setPanel('')
+  if(project&&project!==sandbox&&project.write){await verify(project,items,cache);return}
+  const flags=await analyze(items.map(c=>({...c.file,text:c.after})))
+  setBlocked(flags.filter(i=>i.error).map(i=>i.path+' · L'+i.line+' · '+i.message))
   setTimeout(()=>review.current?.scrollIntoView({behavior:'smooth',block:'start'}),50)
  }
  async function rules(){
@@ -159,12 +198,16 @@ function App(){
  function switchProject(value:string){
   setP(null);setName(value);setBranch('');setSelected([]);resetDraft();setReport('');setSources([]);setUsed([]);setError('')
  }
- async function automatic(reviewOnly=false){
+ async function automatic(reviewOnly=false,testOnly=false){
   if(!name.trim())throw Error('Choose a GitHub repository first.')
   if(privatePrompt(task))throw Error('Remove passwords, tokens and private values. Ask for an environment variable by name.')
   setAccepted(false);setPendingAI(null);setUsed([])
   const project=p?.name===name.trim()&&(!branch||p.branch===branch)?p:await team.open(name.trim(),branch.trim())
   if(project!==p)load(project,task)
+  if(testOnly||(!reviewOnly&&/^\s*(?:run|check|fix|repair) (?:the |my )?(?:failing |repo(?:sitory)? )?tests?\b/i.test(task))){
+   if(!project.write)throw Error('Server checks require a repository with write access.')
+   await verify(project,project===p?changes:[],project===p?sources:[]);return
+  }
   const {list,found}=await scan(project)
   if(reviewOnly||wantsReview(task))return
   const previous=project===p?changes:[]
@@ -175,10 +218,12 @@ function App(){
   if(choice.useGemini){setPendingAI(choice);show('send');return}
   setBusy('Drafting with hosted Qwen · This may take a few minutes')
   const response=await hostedDraft(token,task,choice.files,previous,choice.originals)
-  await draft(response.changes,response.summary,response.checks)
+  await draft(response.changes,response.summary,response.checks,project,list)
  }
  async function commit(){
-  if(!accepted||!p||!target||demo||url||blocked.length)return
+  if(!accepted||!p||!target||demo||url||blocked.length||!verification.passed||verification.pending)return
+  const receipt=verification.runs.at(-1)
+  if(receipt?.state!=='passed'||receipt.head!==p.head||receipt.digest!==await fingerprint(p,changes))throw Error('The tested draft changed. Run tests again.')
   setAccepted(false)
   const link=await team.publish(p,changes,message,target)
   setUrl(link)
@@ -205,8 +250,9 @@ function App(){
  <textarea aria-label="Change request" placeholder="Describe a bug, a feature or a new file. For example, only pending orders should be cancellable." value={task} maxLength={5000} disabled={!!busy||!!url} onChange={e=>{setTask(e.target.value);setAccepted(false)}}/>
  <div className="actions"><button disabled={!!busy||!name||!!url} className="primary" onClick={()=>act('Opening repository',()=>automatic())}><Sparkles/>{wantsReview(task)?'Find issues':changes.length?'Revise draft':'Scan & draft'}</button>
  {!wantsReview(task)&&<button disabled={!!busy||!name||!!url} onClick={()=>act('Scanning repository',()=>automatic(true))}>Find issues first</button>}
+ <button disabled={!!busy||!name||!!url} onClick={()=>act('Preparing test workspace',()=>automatic(false,true))}>Run tests & repair</button>
  {url&&<button onClick={()=>{switchProject(name);setTask('')}}>Start another change</button>}</div>
- <p>GhostCommit scans eligible files and sends relevant code to hosted AI for drafts. {apiKey&&'Larger tasks may use Gemini after you confirm. '}Keep secrets out of the prompt. Review every change before committing.</p>
+ <p>Server tests use an isolated copy of your repository. Qwen can use failure logs to repair and retest twice. Keep this tab open. {apiKey&&'Larger tasks may use Gemini after you confirm. '}Keep secrets out of the prompt.</p>
  {used.length>0&&<div className="chosen"><b>Selected for this request</b>{used.map(s=><code key={s}>{s}</code>)}</div>}
  </section>}
  {!p?app?null:<><div className="intro"><div className="eyebrow"><span/> GHOSTCOMMIT FOR GITHUB</div>
@@ -225,9 +271,9 @@ function App(){
  <div className="workspace">
  <section className="heading"><div><div className="eyebrow">{demo?'DISPOSABLE SAMPLE':'GITHUB PROJECT'}</div><h2>{p.name}</h2><span><GitBranch/> {p.branch} {p.head.slice(0,8)} · {p.files.length} indexed · {p.excluded} skipped</span></div>
  <button disabled={!!busy} onClick={()=>demo?load(sandbox):show('repo')}>{demo?'Reset sample':'Open repository'}</button>
- <button className="primary" disabled={!!busy||!p.files.length} onClick={()=>act('Scanning',()=>scan())}><ScanLine/>Scan all files</button></section>
+ <button className="primary" disabled={!!busy||!p.files.length} onClick={()=>act('Scanning',()=>scan())}><ScanLine/>{app&&p.files.length>160?'Search project':'Scan all files'}</button></section>
  {demo&&<p className="notice">Try <b>Draft repairs</b> to fix two files. Sign in with GitHub to try hosted AI. <button className="plain" disabled={!!busy} onClick={connect}>Open GitHub <ArrowRight/></button></p>}
- {!demo&&<p>Scanning reads up to 24 MB directly from GitHub and may use one API request per file. {p.truncated&&'The GitHub tree is incomplete. '}{!p.write&&'This project is read-only for this account.'}</p>}
+ {!demo&&<p>Large repositories use archive search. Server tests use a fresh checkout of this revision. {p.truncated&&'The GitHub tree is incomplete. '}{!p.write&&'This project is read-only for this account.'}</p>}
  {report&&<section className="panel results"><h3>{report}</h3><p>Static checks only. Review possible issues before editing.</p>
  {issues.slice(0,100).map((i,j)=><button key={j} className="issue" disabled={!!busy} onClick={()=>{changeSelection([i.path]);setTask('Investigate line '+i.line+' in '+i.path+'. '+i.message);work.current?.scrollIntoView()}}><code>{i.path} · L{i.line}</code><span>{i.message}</span><ChevronRight/></button>)}
  {issues.length>100&&<p>Showing the first 100 findings.</p>}</section>}
@@ -248,12 +294,24 @@ function App(){
  </div><small>{apiKey?'Using '+model:app?'Hosted Qwen · No key or installation needed. Select a small set of related files.':'Use GitHub sign-in for hosted AI. Built-in repairs work without AI.'} </small>
  {filesShown&&scope.map((f,i)=><button key={f.path} className="issue" disabled={!!busy||!!url} onClick={()=>{setEditor(i);setBody(changes.find(c=>c.file===f)?.after||f.text);show('edit')}}>{f.path}<ChevronRight/></button>)}
  </section></div></details>
- {changes.length>0&&<section className="panel proposal" ref={review}><div className="line"><h3>{changes.length} changed {changes.length===1?'file':'files'}</h3>{!url&&<button disabled={!!busy} onClick={resetDraft}>Discard draft</button>}</div>
+ {(verification.pending||verification.reason||verification.runs.length>0)&&<section className="panel verification" ref={review} aria-live="polite">
+ <div className="line"><h3>{verification.pending?'Checking the draft':verification.passed?'Server tests passed':'Approval locked'}</h3><span>{p.head.slice(0,8)} · {verification.runs.length} completed runs</span></div>
+ {verification.runs.map((run,i)=><details key={i} open={run.state!=='passed'}>
+ <summary>{i?'AI repair '+i:'Initial run'} · {run.state} · {run.steps.filter(s=>s.stage==='test'&&s.ok).length} of {run.steps.filter(s=>s.stage==='test').length} test commands passed</summary>
+ {run.steps.map((step,k)=><div key={k}><b>{step.command}</b> · exit {step.exit} · {(step.ms/1000).toFixed(1)} s<pre>{soft(step.log||'No output')}</pre></div>)}
+ </details>)}
+ {verification.runs.at(-1)?.coverage&&<p>{verification.runs.at(-1)?.coverage}</p>}
+ {verification.pending&&<p>{busy}… Approval remains locked.</p>}
+ {verification.reason&&<div role="alert">{verification.reason}</div>}
+ {verification.passed&&!changes.length&&<p>The tests passed with no remaining changes. Nothing to commit.</p>}
+ {!verification.passed&&!busy&&<button onClick={()=>act('Running tests',()=>verify(p,changes))}>Retry server checks</button>}
+ </section>}
+ {changes.length>0&&<section className="panel proposal" ref={demo||!p.write?review:undefined}><div className="line"><h3>{changes.length} changed {changes.length===1?'file':'files'}</h3>{!url&&<button disabled={!!busy} onClick={resetDraft}>Discard draft</button>}</div>
  <h2>{summary}</h2><p className="checks">{checks}</p>
  {settings.length>0&&<div className="notice"><b>New environment settings</b><p>{settings.join(', ')}</p>Set these on the target project’s hosting service. Keep secret values out of prompts, browser code and Git. Never share passwords or one-time codes here.</div>}
  {changes.map(c=><article key={c.file.path}><h4><FileCode2/>{c.file.path}</h4><pre>{soft(diff(c)).split('\n').map((s,i)=><code key={i} className={s.startsWith('+')?'added':s.startsWith('-')?'removed':''}>{s+'\n'}</code>)}</pre></article>)}
- <p>Static review only. JavaScript, TypeScript and JSON get syntax checks. Project tests have not run. To request changes, edit the description above and generate a new draft.</p>
- {blocked.length>0?<div role="alert">Blocked by checks. {blocked.join(' · ')}</div>:demo?<p className="notice">Sample complete. Connect GitHub to work on your own repository.</p>:url?<a href={url} {...external}>Commit published on {target} ↗</a>:!p.write?<p>This account has read-only access.</p>:<>
+ <p>{demo||!p.write?'Static review only. ':''}Review the diff and reported checks. To request changes, edit the description above.</p>
+ {blocked.length>0?<div role="alert">Blocked by checks. {blocked.join(' · ')}</div>:demo?<p className="notice">Sample complete. Connect GitHub to work on your own repository.</p>:url?<a href={url} {...external}>Commit published on {target} ↗</a>:!p.write?<p>This account has read-only access.</p>:!verification.passed||verification.pending||!!busy&&busy!=='Publishing reviewed changes'?<p>Commit approval requires passing server tests for this exact draft.</p>:<>
  <label>Commit message<input disabled={!!busy} value={message} maxLength={150} onChange={e=>{setMessage(e.target.value);setAccepted(false)}}/></label>
  <label>Destination<select value={direct?'direct':'new'} disabled={!!busy} onChange={e=>{setDirect(e.target.value==='direct');setAccepted(false)}}><option value="new">New branch · {destination}</option><option value="direct">Direct commit · {p.branch}</option></select></label>
  <label className="approval"><input type="checkbox" disabled={!!busy} checked={accepted} onChange={e=>setAccepted(e.target.checked)}/>I reviewed this diff and approve one commit to {p.name} on {target}.</label>
@@ -265,7 +323,7 @@ function App(){
  {!panel&&feedback}
  {panel&&<div className="overlay"><div role="dialog" aria-modal="true" className={'modal '+(panel==='edit'?'wide':'')}>
  <button className="close icon" disabled={!!busy} onClick={()=>show('')} aria-label="Close"><X/></button>
- {panel==='login'&&<><Github/><h2>Connect GitHub</h2><p>Sign in on GitHub, then create a short-lived fine-grained token. Select only the repositories you want to work on.</p>
+ {panel==='login'&&<><Github/><h2>Connect GitHub</h2><p>Use a short-lived fine-grained token for scans and draft previews. Select only the repositories you need. Server tests and publication require Sign in with GitHub.</p>
  <a href="https://github.com/settings/personal-access-tokens/new?name=GhostCommit&expires_in=7" {...external}>Create a GitHub token ↗</a>
  <p>Choose <b>Contents → Read and write</b> to commit, or read-only to scan. Never enter your GitHub password.</p>
  <label>Fine-grained token<input type="password" autoComplete="off" value={input} onChange={e=>setInput(e.target.value)} placeholder="github_pat_…"/></label>
@@ -309,7 +367,7 @@ function App(){
  <a {...external} href={repo+'#terminal'}>Terminal guide ↗</a></>}
  {feedback}
  </div></div>}
- {busy&&<div className="busy" role="status"><Loader2/>{busy}{busy.startsWith('Reading files')&&<button onClick={()=>{stop.current=true}}>Stop</button>}</div>}
+ {busy&&<div className="busy" role="status"><Loader2/>{busy}{(busy.startsWith('Reading files')||controller.current)&&<button onClick={()=>{stop.current=true;controller.current?.abort()}}>Stop</button>}</div>}
  </>
 }
 if(window.self===window.top)createRoot(document.getElementById('root')!).render(<App/>)

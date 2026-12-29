@@ -6,16 +6,18 @@
     "build:hosted": "node scripts/hosted.cjs",
     "build": "esbuild web/main.tsx --bundle --minify --external:./inter.woff2 --outfile=static/app.js --target=es2020 && node scripts/assets.cjs",
     "check": "node --check cloud/runtime.mjs && node --check cloud/service.cjs && tsc --noEmit",
-    "test": "node --test tests/engine.test.cjs tests/oauth.test.cjs tests/cloud.test.cjs"
+    "test": "node --test tests/engine.test.cjs tests/oauth.test.cjs tests/cloud.test.cjs tests/runner.test.cjs"
   },
   "dependencies": {
     "@ast-grep/napi": "0.39.5",
     "@fontsource-variable/inter": "^5.2.5",
     "@tesseract.js-data/eng": "1.0.0",
+    "@vercel/sandbox": "5.4.1",
     "lucide-react": "0.468.0",
     "playwright-core": "1.55.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "tar-stream": "3.1.7",
     "tesseract.js": "6.0.1",
     "typescript": "5.7.3"
   },

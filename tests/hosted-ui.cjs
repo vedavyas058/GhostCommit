@@ -12,7 +12,7 @@ const source='export const title = "My Shop"\n'
   const page=await browser.newPage({viewport:{width:1280,height:940},serviceWorkers:'block'})
   page.setDefaultTimeout(8000)
   const errors=[],writes=[]
-  let head=hash('b'),aiCalls=0,hosted=0,oauth=false
+  let head=hash('b'),aiCalls=0,hosted=0,oauth=false,checks=0,simulatedFailure=false
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname
@@ -24,11 +24,25 @@ const source='export const title = "My Shop"\n'
     oauth=true
     return ok({token:'ghu_fixture',slug:'ghostcommit-workbench'})
    }
+   if(url.origin===local&&path==='/api/verify'){
+    assert.equal(req.headers().authorization,'Bearer ghu_fixture')
+    const {action,targets,...body}=req.postDataJSON()
+    assert.equal(action,'test')
+    checks++
+    const digest=require('node:crypto').createHash('sha256').update(JSON.stringify(body)).digest('hex')
+    const fail=simulatedFailure&&body.changes[0]?.after.includes('"Better Store"')
+    return ok({state:fail?'failed':'passed',steps:[{stage:'test',command:'npm test',ms:123,exit:fail?1:0,ok:!fail,log:fail?'src/shop.ts should use the storefront name':'1 test passed'}],digest,head:body.head})
+   }
    if(url.origin===local&&path==='/api/draft'){
     hosted++
     assert.equal(req.headers().authorization,'Bearer ghu_fixture')
     const input=req.postDataJSON()
     assert.deepEqual(input.files.map(f=>f.path),['src/shop.ts'])
+    if(simulatedFailure&&hosted===2){
+     assert.match(input.request,/src\/shop.ts should use the storefront name/)
+     assert.equal(input.files[0].source,source.replace('My Shop','Better Store'))
+     return ok({summary:'Fixed the title',checks:'Verify the storefront',edits:[{path:file.path,old:'Better Store',replacement:'Better Storefront'}]})
+    }
     assert.equal(input.files[0].source,source)
     return ok({summary:'Edited the store title',checks:'Check the title',edits:[{path:file.path,old:'My Shop',replacement:'Better Store'}]})
    }
@@ -88,7 +102,13 @@ const source='export const title = "My Shop"\n'
   await page.getByLabel('Source code').fill('export const title = "Revised"\n')
   await button('Review changes').click()
   await button('Discard draft').click()
+  await page.goto(local+'/?code=test&state=test')
+  await button('Find issues').click()
+  await page.getByText(/1 of 1 indexed files checked/).waitFor()
+  await page.getByText('Choose files or edit by hand').click()
+  await page.getByText('src/shop.ts',{exact:true}).click()
   await button('AI options').click()
+  await page.getByText('Optional · Use your own Gemini key').click()
   await page.getByLabel('Gemini API key').fill('fixture-key')
   await button('Check key & list models').click()
   await button('Done').click()
@@ -131,18 +151,21 @@ const source='export const title = "My Shop"\n'
   assert.equal(hosted,0)
   await page.getByLabel('Change request').fill('Change the shop title to Better Store')
   await shot('hosted-composer')
+  simulatedFailure=true
   await button('Scan & draft').click()
-  await page.getByText('Edited the store title',{exact:true}).waitFor()
-  assert.equal(hosted,1)
+  await page.getByText('Server tests passed',{exact:true}).waitFor()
+  await page.getByText(/AI repair 1 · passed/).waitFor()
+  assert.equal(hosted,2)
+  assert.equal(checks,3)
   assert.equal(aiCalls,1)
   assert.equal(writes.length,before)
   assert.ok(!await confirmation.isChecked())
   await page.getByLabel('Change request').fill('My password is pa55word0')
   await button('Revise draft').click()
   await page.getByText(/Remove passwords/).waitFor()
-  assert.equal(hosted,1)
+  assert.equal(hosted,2)
   assert.deepEqual(errors,[])
-  console.log('PASS · OAuth, automatic file choice, hosted edit, credential block and no GitHub writes')
+  console.log('PASS · OAuth, automatic file choice, failed test, automatic repair, green retest, credential block and no GitHub writes')
   console.log('PASS · responsive sample, simulated login, manual edits, AI consent, stale head and direct commit')
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1})

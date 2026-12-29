@@ -4,7 +4,7 @@ GhostCommit turns a bug report or feature request into a reviewable change acros
 
 [Open GhostCommit](https://ghostcommit.vercel.app) · [Render mirror](https://ghostcommit-rw4s.onrender.com) · [Terminal](#terminal) · [Desktop setup](#rebuild-from-source-on-windows-x64) · [Deployment](#deploy-your-own-copy)
 
-**Start with GitHub.** Sign in, pick a repository and describe a change. Choose **Scan & draft** to get a diff, or **Find issues** with an empty prompt to scan first. The default AI runs on the deployment. No local server, model download or Gemini key is required.
+**Start with GitHub.** Sign in, pick a repository and describe a change. Choose **Scan & draft** to get a tested proposal, **Find issues** to review the code first, or **Run tests & repair** to start from a failing project. The default AI runs on the deployment. No local server, model download or Gemini key is required.
 
 **Try it without signing in.** Select **Try sample → Scan all files → Draft repairs**. Compare an order request with its API handler, then review the two rule-based TypeScript edits. Nothing is published from this sample.
 
@@ -18,7 +18,7 @@ GhostCommit turns a bug report or feature request into a reviewable change acros
 | Repairs | Hosted Qwen, automatic file selection, rules, manual edits and optional Gemini | Rules, exact replacements and local Qwen | Rules, exact replacements and local Qwen |
 | Requested features | Update files or request new source files by path | `--feature` | Edit or create files in feature mode |
 | Review | Diff, revisions, discard, destination-specific approval | Diff, diagnostics and typed confirmation | Per-file review, typed feedback, test evidence and patch download |
-| Testing | Static checks and proposed verification steps | Trusted test runners in temporary directories | Trusted test runners and sample browser replays |
+| Testing | Real repository commands in isolated servers, failure-driven AI repair and retesting | Trusted test runners in temporary directories | Trusted test runners and sample browser replays |
 | Publication | New branch or direct commit on GitHub | Apply or commit locally | Local apply, local commit, GitHub branch, pull request, direct commit and eligible forks |
 | Voice and video | — | — | Local voice transcription and browser OCR |
 
@@ -31,20 +31,37 @@ GhostCommit turns a bug report or feature request into a reviewable change acros
 3. Return to GhostCommit and select **Refresh**. The prompt appears immediately. The only available repository is selected automatically. For multiple projects, use the picker. The default branch is used unless you choose **Manage access → Advanced**. GitHub enforces each user's own permissions.
 4. Use **Sign out & clear** in the repository picker when finished. To change or remove repository permissions, visit [installed GitHub Apps](https://github.com/settings/installations). Manage account authorization under [GitHub applications](https://github.com/settings/applications).
 
-Each person signs in with their own account and controls access to their own projects. GitHub’s **Danger zone** lets you temporarily suspend or uninstall the app. Leave **Only select repositories** enabled for narrower access. Other public repositories are readable. Signing in to GhostCommit does not grant write access to them. An optional **Use a token instead** fallback accepts a fine-grained token for selected repositories. A personal access token is unnecessary for the regular GitHub App flow.
+Each person signs in with their own account and controls access to their own projects. GitHub’s **Danger zone** lets you temporarily suspend or uninstall the app. Leave **Only select repositories** enabled for narrower access. Other public repositories are readable. Signing in to GhostCommit does not grant write access to them. An optional **Use a token instead** fallback accepts a fine-grained token for selected repositories. This fallback supports scans and previews. Use GitHub App sign-in for server tests, hosted Qwen and publication.
 
 ### Ask for a change
 
 - **Find issues** scans eligible source and shows static findings before any AI request. Leave the box empty or ask for a review. After entering an edit request, **Find issues first** runs the same scan. Findings can include false positives.
 - **Scan & draft** scans the repository and ranks files by the request, named functions, paths and scan results. It selects relevant files or excerpts and sends them, your request and relevant prior proposals to the hosted model. Review the selected paths above the findings. For precise control, open **Choose files or edit by hand**. You can also use **Draft repairs** for supported mistakes and **View & edit** for manual changes.
 - To introduce a source file, include a path in the prompt, for example “Create src/welcome.ts with an exported function that greets a customer by name.” Up to four requested paths can be added. Hidden paths, existing paths, incomplete repository trees and certain deployment, dependency and script names are blocked for creation. Work in an initialized repository.
-- **Revise draft** uses feedback typed into the same prompt. **Discard draft** drops the proposal. No code is published during scanning or inference. Read every changed line, check the suggested tests and choose a destination. A new branch is the default. **Direct commit** updates the branch you opened. Check the box naming the exact destination and select **Commit to …**. Changing destinations clears approval. The app rechecks the starting revision and requests a non-forced Git update. It shows a commit link after publication.
+- **Revise draft** uses feedback typed into the same prompt. **Discard draft** drops the proposal. No code is published during scanning or inference. Once server checks pass, read every changed line, inspect the test coverage and choose a destination. A new branch is the default. **Direct commit** updates the branch you opened. Check the box naming the exact destination and select **Commit to …**. Changing destinations clears approval. The app rechecks the starting revision and requests a non-forced Git update. It shows a commit link after publication.
+
+### Run repository tests and repair failures
+
+1. Sign in with GitHub and choose a project you can write to. Use **Run tests & repair** with a blank prompt to check the current revision. If you already have a draft, the button checks that draft. You can also type “Run the tests and fix failures” or describe a change. New drafts automatically enter verification, including manual edits.
+2. Keep this tab open. The browser coordinates the attempts. The server checks the GitHub revision and overlays the draft on a fresh copy inside an isolated [Vercel Sandbox](https://vercel.com/docs/sandbox). Expand each run to see the commands, exit codes, time and log excerpts.
+3. When a test fails, GhostCommit uses the output, changed paths and request to identify a likely implementation file. Hosted Qwen receives a focused excerpt and a filtered failure report. Each retry can revise one implementation file while retaining other changes. Recognized test and configuration files are excluded from automatic repairs.
+4. The runner repeats the original test commands in a fresh machine after each repair. It stops on success, a repeated patch, unavailable evidence, a setup error or **two AI repairs**. Stop cancels further attempts. A running machine may take until its timeout to exit.
+5. Approval stays locked on failed or incomplete checks. A pass is tied to the repository, branch, revision and exact patch. Changing the draft requires new checks. If there are no remaining edits, there is nothing to commit. Review the diff and approve the destination yourself. A pass only covers the commands shown. Keep required CI checks and branch protections on GitHub.
+
+#### Which tests run
+
+- **Node.js** uses the root `npm test` script first. Without a root script the runner detects npm workspaces, up to eight independent test packages or conventional Node test files. Dependencies require a compatible public npm lockfile (version 2 or later). Installation uses `npm ci --ignore-scripts`.
+- **Python** uses pytest or unittest discovery based on the project. It can install public wheels from simple `requirements.txt` entries. It also detects standalone `check_module.py` checks next to `module.py`. With a root npm suite, separate Python discovery runs for pytest, a Python project manifest or a Python change without a matching module check. The report flags additional Python test files when discovery is omitted.
+- **Boundaries** include ten commands per attempt, 75 seconds per install, 105 seconds per test command and 205 seconds per machine. A test request accepts up to 24 changed files and 3.5 MB of JSON. The server allows 12 searches or checks per user per ten minutes per running instance. Large builds, private packages, browser installations, network-dependent fixtures and services needing credentials may require your own CI. Unsupported suites, manifest edits and setup errors can block publication.
+- **Data flow** uses a GitHub archive of the selected revision. The server filters common credential paths, dotenv files, local dependencies and unsupported links. Dependency installation receives manifests and registry access. The runner turns off outbound access before uploading the remaining checkout and executing repository scripts. No GitHub token or application secrets are supplied to the test commands. Only test code you trust. Committed credentials can still appear in source or output, and filtering is imperfect.
 
 ### How the hosted AI works
 
 Qwen2.5 Coder 1.5B Instruct runs inside the Vercel function on CPU. The browser reads files directly from GitHub. The function verifies your GitHub App session with GitHub, then hands only the request and selected source data to the model. It reuses model weights and disposes of each request’s inference context. The model has no GitHub credentials or write tools. Proposed replacements must match the original code uniquely and must not overlap. The browser also checks against the complete originals before constructing the diff.
 
-The scanner indexes up to 2,500 eligible files, 24 MB per scan and 512 KB per file. Reads can consume one GitHub API request per uncached file. Binary files, common dependency folders and sensitive filenames are filtered. The scan report indicates partial coverage. Static checks include JavaScript and TypeScript syntax, selected control-flow and async mistakes, literal client and server routes, Python patterns, SQL comparisons, JSON, YAML, markup and merge markers. Project scripts and test suites do not run on the website.
+On writable projects with GitHub App sign-in, scans above 160 eligible files or 24 MB search a revision-pinned GitHub archive. Search ranks paths, identifiers, source matches and common errors. Up to 60 files within 5 MB go through the browser’s deeper static checks. The report distinguishes search coverage from those checks. A 12,001-file synthetic test exercises retrieval near the end of a project. The model receives a much smaller selection.
+
+Archive limits are 64 MB compressed, 200 MB expanded, 60,000 entries and 16 MB per stored file. Source indexing accepts up to 512 KB per file. Direct browser scans use a 24 MB budget and can consume one GitHub request per uncached file. Binary data, common dependency folders and sensitive filenames are filtered. GitHub can truncate large trees. Static checks include JavaScript and TypeScript syntax, selected control-flow and async mistakes, literal client and server routes, Python patterns, SQL comparisons, JSON, YAML, markup and merge markers.
 
 Hosted Qwen targets focused changes. Automatic selection typically uses up to five files, with a 16,000-character request limit including earlier drafts, a 6,144-token context and up to 1,024 generated tokens. Requests can take several minutes. The function allows one active generation and up to six requests per GitHub user per ten minutes **per running instance**. This limit resets on cold starts and is not a shared quota across instances. Hosting allowances still apply. Specify the function, expected behavior and examples for best results.
 
@@ -61,6 +78,8 @@ The [order policy](examples/orders/policy.py) already checks for pending orders 
 > Update can_cancel to accept pending orders regardless of capitalization. Keep rejecting shipped and delivered orders.
 
 Check that the diff preserves the original behavior for lowercase inputs. The [independent checks](examples/orders/check_policy.py) cover lowercase pending, shipped and delivered orders. Run additional mixed-case tests in a trusted checkout before merging. A model can suggest incorrect changes or return no usable patch.
+
+In a live test on `7b9d66a`, a deliberately broken, uncommitted draft inverted the cancellation rule. All 14 Node tests passed while all three order cases failed. Hosted Qwen used the failure output and the request for case-insensitive matching to correct the implementation. The first retry passed both commands, including all three order cases. The approval box stayed unchecked and the test draft was never published.
 
 During a live test on revision `5c871cf`, GitHub sign-in opened the repository picker and prompt. GhostCommit scanned 62 indexed files, selected the order policy and its checks, then proposed one changed line in the policy. A second request created a TypeScript greeting function in a draft. The two proposals passed eight status checks and three greeting checks in a separate validation step. Neither test draft was committed. These two cases illustrate the workflow. They do not measure general model accuracy.
 
@@ -108,12 +127,12 @@ A plain `fix` is a preview. Each invocation prepares a fresh proposal. The termi
 
 ## Deploy your own copy
 
-1. Build the frontend with `npm ci`, `npm run check` and `npm run build:hosted`. Use Vercel’s **Other** framework preset with the included `vercel.json` and Fluid compute. Deploy `api`, `cloud`, `hosted`, `web`, `scripts`, `package.json`, `package-lock.json` and `vercel.json`. Enable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` for older projects. Vercel installs pinned Linux CPU dependencies and downloads the checksum-verified 1.12 GB model at build time. Set `GHOSTCOMMIT_SMOKE=1` at build time to test a synthetic edit. Keep local history, credentials, private source and `.runtime` out of uploads.
+1. Build the frontend with `npm ci`, `npm run check` and `npm run build:hosted`. Use Vercel’s **Other** framework preset with the included `vercel.json` and Fluid compute. Deploy `api`, `runner`, `cloud`, `hosted`, `web`, `scripts`, `package.json`, `package-lock.json` and `vercel.json`. Enable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1` for older projects. Vercel installs pinned Linux CPU dependencies and downloads the checksum-verified 1.12 GB model at build time. Set `GHOSTCOMMIT_SMOKE=1` at build time to test a synthetic edit. Use Node 24 and enable Vercel Sandbox access for the project. The SDK uses the deployment’s identity. Monitor sandbox usage and spending limits. Keep local history, credentials, private source and `.runtime` out of uploads.
 2. [Register a GitHub App](https://github.com/settings/apps/new) for your own HTTPS domain. Use the domain root with a trailing slash as the OAuth callback. Disable webhooks. Set the installation setup URL to the root with `?installed=1`. Grant contents read/write and metadata read. Choose public installation if other accounts should be able to install it.
 3. Set `GHOSTCOMMIT_ORIGIN` to your HTTPS origin without a trailing slash at build time and in the function environment. Store `GHOSTCOMMIT_GITHUB` as a **sensitive production variable** containing one JSON object with string fields `client_id`, `client_secret` and `slug`. Never commit that value, expose it in a build define or include it in a screenshot. Redeploy after configuration.
 4. For a Render mirror, publish `dist` with the same origin setting and build command `npm ci && npm run build:hosted`. Authentication continues on the canonical Vercel deployment. Only add an origin to the local companion allowlist in `engine/bridge.py` if you control and trust it.
 
-OAuth uses a random state, PKCE and a ten-minute secure HttpOnly cookie. The Vercel function exchanges the authorization code, discards refresh credentials and supports revocation on sign-out. The browser keeps the user access token and any optional Gemini key in tab memory. The app token is sent to GitHub and to GhostCommit’s same-origin functions for session checks and sign-out. Reloading clears local state. The browser fetches repository contents directly from GitHub. Check files for secrets before sharing code with any model. Filename and credential filters cannot catch everything.
+OAuth uses a random state, PKCE and a ten-minute secure HttpOnly cookie. The Vercel function exchanges the authorization code, discards refresh credentials and supports revocation on sign-out. The browser keeps the user access token and any optional Gemini key in tab memory. The app token is sent to GitHub and to GhostCommit’s same-origin functions for session checks, archive retrieval and sign-out. Reloading clears local state. The browser fetches selected blobs from GitHub. Server tests and large scans also download the revision archive. Check files for secrets before sharing code with any model. Filename and credential filters cannot catch everything.
 
 ### Troubleshooting
 
@@ -121,7 +140,7 @@ OAuth uses a random state, PKCE and a ten-minute secure HttpOnly cookie. The Ver
 - **Sign-in expired** — restart the login in the same browser with cookies enabled. Avoid starting several logins in parallel.
 - **Blocked commit or changed branch** — reopen the latest revision, review a fresh diff and use a new branch if direct updates are protected. Check GitHub before retrying a write after a network error.
 - **Hosted AI busy or unavailable** — wait and retry with a smaller task. For self-hosting, check that the model checksum passed and the draft function was deployed with the Linux inference dependencies.
-- **Missing behavior checks** — add explicit input/output examples and run the real test suite locally. Syntax checks alone cannot verify application behavior.
+- **Approval locked** — expand the failed command. If dependencies or test discovery failed, correct the project setup and reopen the project. For an unsupported environment, run your own CI. Passing tests only establish the behavior they cover.
 
 ## Windows desktop app
 
@@ -157,7 +176,7 @@ Each pending proposal lists the files it would change, the reason for each edit,
 
 The original draft stays in history. A revision or rejection withdraws its approval and prevents applying or publishing that version. The replacement is checked again and needs separate approval. Rerun any repository tests you need on that version. A new proposal can still fail or misunderstand a request.
 
-## Test and publish
+## Desktop tests and publication
 
 **Run repository tests** is available on unapplied proposals in a local Git checkout. It compares disposable copies of the tracked files before and after the proposed edits. Choose Node's test runner, npm test, Python unittest or pytest. Supply dependencies in advance. New recognized test files and a repaired empty root package manifest can be shared by both copies. The UI lists shared paths. Untracked files and dotenv files are excluded.
 
@@ -227,7 +246,7 @@ python -m unittest discover -s tests -v
 node tests/approval-ui.cjs
 ```
 
-The hosted browser test intercepts provider traffic and checks automatic file selection, review-only scans, credential filtering, optional Gemini consent, manual editing, blocked stale updates and a simulated direct commit. Cloud tests cover authentication, request limits, file creation, context selection and rejected model output. OAuth unit tests check state, origin, the PKCE exchange and sign-out. The final desktop browser check needs the running app and replaces API calls with test responses. The Python tests cover multi-file edits, partial-write rollback, stale files, import diagnostics, model retries, approval expiry, fork routing and direct commits with a pinned head. The order walkthrough above is a separate live-model exercise. Performance varies by CPU.
+The hosted browser test intercepts provider traffic and checks automatic file selection, review-only scans, credential filtering, optional Gemini consent, manual editing, a failed test followed by an AI repair and retest, blocked stale updates and a simulated direct commit. Runner tests cover archive limits and paths, command selection, isolated installation, redaction, stale patches, retry limits and test preservation. Cloud tests cover authentication, request limits, file creation, context selection and rejected model output. OAuth unit tests check state, origin, the PKCE exchange and sign-out. The final desktop browser check needs the running app and replaces API calls with test responses. The Python tests cover multi-file edits, partial-write rollback, stale files, import diagnostics, model retries, approval expiry, fork routing and direct commits with a pinned head. The order walkthrough above is a separate live-model exercise. Performance varies by CPU.
 
 The public [ecommerce-api pull request](https://github.com/vedavyas058/ecommerce-api/pull/1) demonstrates one reviewed change across three files. Codex prepared that patch. GhostCommit ran the original and candidate HTTP tests and published the approved branch. Four of eight tests passed on the original route with the shared test setup. All eight passed on the proposed route and on a fresh checkout of the branch. This measures one fix. It is not an accuracy benchmark for the model.
 

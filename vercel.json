@@ -2,6 +2,7 @@
   "framework": null,
   "installCommand": "node --check cloud/runtime.mjs && node --check cloud/service.cjs && npm ci && npm ci --prefix cloud --ignore-scripts --omit=optional --no-audit && node scripts/cloud.cjs",
   "functions": {
+    "api/verify.js": {"maxDuration": 300},
     "api/draft.js": {"maxDuration": 240, "includeFiles": "cloud/**"}
   },
   "buildCommand": "npm run build:hosted",
